@@ -219,6 +219,57 @@ BAD-ROW.example.internal,198.51.100.88,Workstation,CDE,Ops,Invalid Workstation+C
     Assert-Equal $m3.summary.invalid_inventory_rows            1     'R7 flags invalid Workstation+CDE CSV row'
     Assert-Equal ($md3 -match 'Team\\\|Ops\\` &lt;script&gt;') $true 'E2 escapes pipe, backtick, and <script> in Markdown'
 
+    # ------------------------------------------------------------------
+    # Test 4: Export-EucPilotInventory.ps1 Syntax, Read-Only, & Exact v0.2 CSV Schema
+    # ------------------------------------------------------------------
+    Write-Host "`n[Test 4] Export-EucPilotInventory.ps1 syntax, schema & classification" -ForegroundColor Yellow
+    $exporterPath = Join-Path $repoRoot 'collectors\Export-EucPilotInventory.ps1'
+    $parseErrs = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($exporterPath, [ref]$null, [ref]$parseErrs)
+    Assert-Equal @($parseErrs).Count 0 'Export-EucPilotInventory.ps1 has zero PowerShell syntax errors'
+
+    $exporterRaw = Get-Content -LiteralPath $exporterPath -Raw -Encoding UTF8
+    $hasMutation = ($exporterRaw -match '\b(Set-AD|New-AD|Remove-AD|Update-Mg|New-Mg|Remove-Mg)\w*') -or ($exporterRaw -match '-Method\s+(POST|PATCH|PUT|DELETE)')
+    Assert-Equal $hasMutation $false 'Export-EucPilotInventory.ps1 contains zero AD/Graph mutation calls'
+
+    $mockJson = Join-Path $tmpRoot 'mock_euc.json'
+    $outCsv   = Join-Path $tmpRoot 'pilot_inventory.csv'
+    @'
+[
+  { "Hostname": "CORP-LT-01.example.internal", "IPAddress": "198.51.100.10", "OS": "Windows 11 Enterprise", "DistinguishedName": "CN=CORP-LT-01,OU=Workstations,DC=example,DC=internal" },
+  { "Hostname": "JUMP-01.example.internal",    "IPAddress": "192.0.2.11",    "OS": "Windows 11 Enterprise", "DistinguishedName": "CN=JUMP-01,OU=Workstations,DC=example,DC=internal" },
+  { "Hostname": "ADM-WS-01.example.internal",  "IPAddress": "192.0.2.12",    "OS": "Windows 11 Enterprise", "DistinguishedName": "CN=ADM-WS-01,OU=PrivilegedWorkstations,DC=example,DC=internal" },
+  { "Hostname": "CPC-FIN-01.example.internal", "IPAddress": "192.0.2.21",    "OS": "Windows 11 Enterprise", "Model": "Cloud PC Enterprise 4vCPU/16GB" },
+  { "Hostname": "AVD-CDE-01.example.internal", "IPAddress": "192.0.2.41",    "OS": "Windows 11 Enterprise multi-session", "Description": "HostPool=AVD-CDE-Pool-01; ImageName=Win11-24H2-v4" }
+]
+'@ | Set-Content -LiteralPath $mockJson -Encoding UTF8
+
+    & $exporterPath -OutPath $outCsv `
+                    -InputJsonPath $mockJson `
+                    -JumpHostList @('JUMP-01') `
+                    -AdminOu @('OU=PrivilegedWorkstations,DC=example,DC=internal') `
+                    -WarningAction SilentlyContinue | Out-Null
+
+    $csvLines = @(Get-Content -LiteralPath $outCsv -Encoding UTF8)
+    $headerClean = $csvLines[0].Replace('"', '')
+    Assert-Equal $headerClean 'Hostname,IPAddress,AssetClass,ScopeTier,SegmentationEvidenceRef,HostPool,ImageName' 'Exporter CSV header matches exact v0.2 schema'
+
+    $exportedRows = @(Import-Csv -LiteralPath $outCsv)
+    Assert-Equal $exportedRows.Count 5 'Exporter emitted all 5 mock EUC hosts'
+
+    $byName = @{}
+    foreach ($r in $exportedRows) { $byName[$r.Hostname] = $r }
+    Assert-Equal $byName['CORP-LT-01.example.internal'].AssetClass 'Workstation' 'Standard laptop AssetClass=Workstation'
+    Assert-Equal $byName['CORP-LT-01.example.internal'].ScopeTier  'OutOfScope'  'Standard laptop ScopeTier=OutOfScope'
+    Assert-Equal $byName['CORP-LT-01.example.internal'].SegmentationEvidenceRef '' 'Standard laptop SegmentationEvidenceRef left blank'
+    Assert-Equal $byName['JUMP-01.example.internal'].ScopeTier     'Connected'   'JumpHostList flags JUMP-01 as Connected'
+    Assert-Equal $byName['ADM-WS-01.example.internal'].ScopeTier   'Connected'   'AdminOu flags ADM-WS-01 as Connected'
+    Assert-Equal $byName['CPC-FIN-01.example.internal'].AssetClass 'Windows365'  'Cloud PC AssetClass=Windows365'
+    Assert-Equal $byName['CPC-FIN-01.example.internal'].ScopeTier  'Connected'   'Cloud PC ScopeTier=Connected'
+    Assert-Equal $byName['AVD-CDE-01.example.internal'].AssetClass 'VDI'         'AVD session host AssetClass=VDI'
+    Assert-Equal $byName['AVD-CDE-01.example.internal'].HostPool   'AVD-CDE-Pool-01' 'AVD HostPool populated'
+    Assert-Equal $byName['AVD-CDE-01.example.internal'].ImageName  'Win11-24H2-v4'   'AVD ImageName populated'
+
     if ($failures.Count -gt 0) {
         Write-Host "`n=== SMOKE TESTS FAILED ($($failures.Count)) ===" -ForegroundColor Red
         foreach ($f in $failures) { Write-Host "  $f" -ForegroundColor Red }

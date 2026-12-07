@@ -36,6 +36,7 @@ pci-nessus-translator/
 │   ├── asset_scoping.json       # AssetClass & ScopeTier enforcement matrix + QSA pushback templates
 │   └── plugin_map.json          # 25+ recurring Nessus plugins -> PCI reqs, fixes & verify commands
 ├── collectors/
+│   ├── Export-EucPilotInventory.ps1 # Read-only AD/Intune EUC pilot inventory CSV exporter
 │   ├── Get-EndpointEvidence.ps1 # Read-only local/remote Windows & Entra/Intune baseline verifier
 │   ├── get_linux_evidence.sh    # Read-only sshd_config, auditd, sudoers, & crypto-policy verifier
 │   └── Get-AzurePciState.ps1    # Read-only Azure Resource Graph query (NSGs, TLS, Storage, Key Vault)
@@ -118,9 +119,22 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-PciTranslat
 
 ---
 
-## Read-Only Evidence Collectors
+## Read-Only Evidence & Inventory Collectors
 
-All collector scripts are strictly **read-only** and emit timestamped Markdown + JSON evidence bundles.
+All collector scripts are strictly **read-only**.
+
+### EUC Pilot Inventory Exporter (`collectors/Export-EucPilotInventory.ps1`)
+
+Generates `pilot_inventory.csv` (`Hostname,IPAddress,AssetClass,ScopeTier,SegmentationEvidenceRef,HostPool,ImageName`) from Active Directory (`Get-ADComputer`) and/or Microsoft Graph (`DeviceManagementManagedDevices.Read.All` / `Directory.Read.All`) with zero mutations:
+
+```powershell
+.\collectors\Export-EucPilotInventory.ps1 `
+    -OutPath .\scans\pilot_inventory.csv `
+    -AdminOu "OU=PrivilegedWorkstations,DC=corp,DC=local" `
+    -JumpHostList "ADMIN-JUMP-01","ADMIN-JUMP-02"
+```
+
+Standard workstations default to `Workstation` / `OutOfScope` with blank `SegmentationEvidenceRef` (and a warning to populate Req 11.4.5 segmentation proof); Windows 365 Cloud PCs (`Windows365`) and AVD/Citrix session hosts (`VDI` with `HostPool`/`ImageName`) default to `Connected`.
 
 ### Windows / Windows 365 / VDI (`collectors/Get-EndpointEvidence.ps1`)
 
