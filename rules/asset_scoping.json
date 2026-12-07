@@ -1,0 +1,244 @@
+{
+  "schema_version": "1.1.0",
+  "pci_dss_version": "4.0.1",
+  "cvss_fail_threshold": 4.0,
+  "cvss_threshold_note": "Conservative default (ASV-aligned >= 4.0). Internal vulnerability scans under PCI DSS v4.0.1 Req 11.3.1 require addressing high-risk/critical findings per the entity's documented vulnerability risk ranking (Req 6.3.1); adjust cvss_fail_threshold accordingly.",
+  "uninventoried_host_default_scope": "Connected",
+  "scope_tiers": {
+    "CDE": {
+      "label": "Cardholder Data Environment (CDE)",
+      "enforce_pci_findings": true,
+      "require_credentialed_scan": true,
+      "description": "Systems that store, process, or transmit cardholder data (CHD) or sensitive authentication data (SAD), or reside on the same network segment as CDE systems."
+    },
+    "Connected": {
+      "label": "Connected-to / Security-Impacting",
+      "enforce_pci_findings": true,
+      "require_credentialed_scan": true,
+      "description": "Systems that connect to the CDE, provide security services to the CDE (AD, MFA, SIEM, jump boxes, admin workstations), or could impact CDE security."
+    },
+    "OutOfScope": {
+      "label": "Out-of-Scope (Claimed Segmented — Pending QSA Validation)",
+      "enforce_pci_findings": false,
+      "require_credentialed_scan": false,
+      "description": "Corporate assets claimed to be isolated from the CDE via network segmentation controls pending QSA validation against PCI DSS v4.0.1 Reqs 11.4.5, 11.4.6 (service providers), and 12.5.2 (annual scope confirmation)."
+    }
+  },
+  "asset_classes": {
+    "Workstation": {
+      "display_name": "Corporate Workstation (Domain / Hybrid / Entra-Joined)",
+      "os_family": "Windows",
+      "allowed_tiers": ["Connected", "OutOfScope"],
+      "tier_policies": {
+        "OutOfScope": {
+          "suppress_all": true,
+          "enforced_controls": [],
+          "pushback_template": "Scope-Exclusion Claim (Pending QSA Validation): Asset '{Hostname}' ({IP}) is internally classified as an Out-of-Scope corporate workstation claimed to be segmented from the CDE with no CHD/SAD exposure or CDE administrative access. Subject to QSA review of documented annual scope confirmation (PCI DSS v4.0.1 Req 12.5.2) and segmentation penetration test evidence (Req 11.4.5; Req 11.4.6 for service providers), findings on this host are proposed for exclusion from PCI DSS remediation and tracked under standard corporate IT vulnerability management."
+        },
+        "Connected": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2.7 (Encrypted non-console admin)",
+            "Req 4.2.1 (Strong cryptography TLS 1.2+)",
+            "Req 5.2 (Anti-malware)",
+            "Req 6.3.3 (Critical patches within 30 days)",
+            "Req 7.2 / 8.2 (Local admin hygiene)",
+            "Req 8.4.2 (MFA for all access into CDE)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a Connected administrative/jump workstation. This plugin targets server-only or non-Windows services not applicable to endpoint workstation architecture; compensating endpoint controls (Intune baseline, Entra ID MFA, SMB signing, TLS 1.2+) are enforced."
+        }
+      }
+    },
+    "Windows365": {
+      "display_name": "Windows 365 Cloud PC (Persistent)",
+      "os_family": "Windows",
+      "allowed_tiers": ["CDE", "Connected", "OutOfScope"],
+      "persistence_model": "Persistent",
+      "patching_and_evidence_notes": "Persistent per-user Cloud PC managed via Microsoft Intune. Requires standard 30-day critical patching (Req 6.3.3), persistent endpoint anti-malware (Req 5.2/5.3), and continuous event log forwarding to SIEM (Req 10.2/10.5) plus FIM or configuration drift monitoring if in CDE (Req 11.5.2).",
+      "tier_policies": {
+        "OutOfScope": {
+          "suppress_all": true,
+          "enforced_controls": [],
+          "pushback_template": "Scope-Exclusion Claim (Pending QSA Validation): Asset '{Hostname}' ({IP}) is internally classified as an Out-of-Scope persistent Windows 365 Cloud PC claimed to be isolated from CDE subnets with no CHD/SAD processing. Exclusion is subject to QSA validation of annual scope documentation (PCI DSS v4.0.1 Req 12.5.2) and segmentation test results (Req 11.4.5; Req 11.4.6 for service providers)."
+        },
+        "Connected": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 4.2.1 (TLS 1.2+)",
+            "Req 5.2 (Defender for Endpoint)",
+            "Req 6.3.3 (Intune Windows Update Rings)",
+            "Req 8.4.2 (Entra ID Conditional Access MFA)",
+            "Req 10.2 (Windows Security Event Forwarding)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a persistent Windows 365 Cloud PC. This server/Linux-specific finding does not apply to Intune-managed Windows 365 endpoints."
+        },
+        "CDE": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2 (Intune CIS/PCI Security Baseline)",
+            "Req 4.2.1 (TLS 1.2+)",
+            "Req 5.2/5.3 (Anti-malware)",
+            "Req 6.3.3 (30-day critical patch SLA)",
+            "Req 10.2 (SIEM log forwarding)",
+            "Req 11.5.2 (FIM / change-detection)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a CDE-scoped persistent Windows 365 Cloud PC. Plugin is not applicable to this OS/platform class."
+        }
+      }
+    },
+    "VDI": {
+      "display_name": "Non-Persistent Pooled VDI (AVD / Citrix)",
+      "os_family": "Windows",
+      "allowed_tiers": ["CDE", "Connected", "OutOfScope"],
+      "persistence_model": "Non-Persistent",
+      "patching_and_evidence_notes": "Non-persistent pooled session hosts rebuilt from a hardened golden image. Patching (Req 6.3.3) is evidenced via golden image build pipeline & host pool redeploy timestamps. Anti-malware (Req 5.2) must update signatures at boot/runtime. Event logs (Req 10.2) must stream off-box to SIEM in real time before host teardown. FIM (Req 11.5.2) is satisfied via immutable golden-image integrity checks plus runtime change detection.",
+      "tier_policies": {
+        "OutOfScope": {
+          "suppress_all": true,
+          "enforced_controls": [],
+          "pushback_template": "Scope-Exclusion Claim (Pending QSA Validation): Asset '{Hostname}' ({IP}) is internally classified as an Out-of-Scope non-persistent VDI session host claimed to be segmented from the CDE with no CHD/SAD access. Exclusion is subject to QSA validation of Req 12.5.2 scope documentation and Req 11.4.5 / 11.4.6 segmentation test evidence."
+        },
+        "Connected": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2 (Hardened Golden Image)",
+            "Req 4.2.1 (TLS 1.2+)",
+            "Req 5.2 (Real-time AV on session host)",
+            "Req 6.3.3 (Golden image patch cycle <= 30 days)",
+            "Req 8.4.2 (MFA at VDI gateway)",
+            "Req 10.2 (Real-time off-box SIEM forwarding)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a non-persistent pooled VDI session host rebuilt from an immutable golden image. This plugin does not apply to this VDI asset class."
+        },
+        "CDE": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2 (Hardened Golden Image)",
+            "Req 4.2.1 (TLS 1.2+)",
+            "Req 5.2/5.3 (Real-time AV)",
+            "Req 6.3.3 (Golden image patch cycle <= 30 days)",
+            "Req 10.2 (Real-time off-box SIEM forwarding)",
+            "Req 11.5.2 (Golden image integrity + runtime FIM)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a CDE non-persistent pooled VDI host. Plugin is not applicable to this OS/platform class."
+        }
+      }
+    },
+    "WinServer": {
+      "display_name": "Windows Server (On-Prem / IaaS)",
+      "os_family": "Windows",
+      "allowed_tiers": ["CDE", "Connected", "OutOfScope"],
+      "tier_policies": {
+        "OutOfScope": {
+          "suppress_all": true,
+          "enforced_controls": [],
+          "pushback_template": "Scope-Exclusion Claim (Pending QSA Validation): Asset '{Hostname}' ({IP}) is internally classified as an Out-of-Scope Windows Server claimed to be isolated from the CDE by firewall/segmentation controls. Exclusion is pending QSA validation against PCI DSS v4.0.1 Req 12.5.2 (annual scope confirmation) and Req 11.4.5 / 11.4.6 segmentation test evidence."
+        },
+        "Connected": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2.7 (Encrypted admin / NLA / SMB signing)",
+            "Req 4.2.1 (Schannel TLS 1.2+ hardening)",
+            "Req 6.3.3 (Critical patches <= 30 days)",
+            "Req 10.2/10.5 (Windows Security Event Log retention & forwarding)",
+            "Req 11.3.1.2 (Authenticated internal vulnerability scanning)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a Windows Server; this Linux/PaaS-specific plugin does not apply."
+        },
+        "CDE": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2.7 (Encrypted admin / NLA / SMB signing)",
+            "Req 4.2.1 (Schannel TLS 1.2+ hardening)",
+            "Req 6.3.3 (Critical patches <= 30 days)",
+            "Req 10.2/10.5 (Windows Security Event Log retention & forwarding)",
+            "Req 11.3.1.2 (Authenticated internal vulnerability scanning)",
+            "Req 11.5.2 (File Integrity Monitoring)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a CDE Windows Server; this Linux/PaaS-specific plugin does not apply."
+        }
+      }
+    },
+    "LinuxServer": {
+      "display_name": "Linux Server (On-Prem / IaaS)",
+      "os_family": "Linux",
+      "allowed_tiers": ["CDE", "Connected", "OutOfScope"],
+      "tier_policies": {
+        "OutOfScope": {
+          "suppress_all": true,
+          "enforced_controls": [],
+          "pushback_template": "Scope-Exclusion Claim (Pending QSA Validation): Asset '{Hostname}' ({IP}) is internally classified as an Out-of-Scope Linux Server claimed to be segmented from the CDE. Exclusion is pending QSA validation of Req 12.5.2 scope documentation and Req 11.4.5 / 11.4.6 segmentation testing evidence."
+        },
+        "Connected": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2.7 (Hardened SSHv2 ciphers/MACs/KEX)",
+            "Req 4.2.1 (TLS 1.2+ / crypto-policies)",
+            "Req 6.3.3 (Critical patches <= 30 days)",
+            "Req 10.2/10.5 (auditd rules & SIEM forwarding)",
+            "Req 11.3.1.2 (Authenticated internal vulnerability scanning)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a Linux Server; this Windows/PaaS-specific plugin does not apply."
+        },
+        "CDE": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 2.2.7 (Hardened SSHv2 ciphers/MACs/KEX)",
+            "Req 4.2.1 (TLS 1.2+ / crypto-policies)",
+            "Req 6.3.3 (Critical patches <= 30 days)",
+            "Req 10.2/10.5 (auditd rules & SIEM forwarding)",
+            "Req 11.3.1.2 (Authenticated internal vulnerability scanning)",
+            "Req 11.5.2 (File Integrity Monitoring - AIDE/ossec)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a CDE Linux Server; this Windows/PaaS-specific plugin does not apply."
+        }
+      }
+    },
+    "AzurePaaS": {
+      "display_name": "Azure PaaS Resource (Storage / Key Vault / SQL / App Service)",
+      "os_family": "CloudPaaS",
+      "allowed_tiers": ["CDE", "Connected", "OutOfScope"],
+      "tier_policies": {
+        "OutOfScope": {
+          "suppress_all": true,
+          "enforced_controls": [],
+          "pushback_template": "Scope-Exclusion Claim (Pending QSA Validation): Asset '{Hostname}' ({IP}) is internally classified as an Out-of-Scope Azure PaaS resource with no CHD/SAD storage or CDE network connectivity, subject to QSA validation of Req 12.5.2 scope documentation and Req 11.4.5 / 11.4.6 segmentation controls."
+        },
+        "Connected": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 1.2/1.3 (NSG no inbound 0.0.0.0/0 on admin/data ports)",
+            "Req 3.5/3.6 (Key Vault purge protection & soft delete)",
+            "Req 4.2.1 (Storage/App Service minimumTlsVersion = TLS1_2)",
+            "Req 7.2 (allowBlobPublicAccess = false, Private Endpoints)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is an Azure PaaS service where OS-level Nessus plugins do not apply. Control-plane compliance is verified via Azure Resource Graph (collectors/Get-AzurePciState.ps1)."
+        },
+        "CDE": {
+          "suppress_all": false,
+          "enforced_controls": [
+            "Req 1.2/1.3 (NSG no inbound 0.0.0.0/0 on admin/data ports)",
+            "Req 3.5/3.6 (Key Vault purge protection & soft delete)",
+            "Req 4.2.1 (Storage/App Service minimumTlsVersion = TLS1_2)",
+            "Req 7.2 (allowBlobPublicAccess = false, Private Endpoints)"
+          ],
+          "non_applicable_pushback": "Asset '{Hostname}' ({IP}) is a CDE Azure PaaS resource. OS-level host findings are not applicable; control-plane posture is evidenced via collectors/Get-AzurePciState.ps1."
+        }
+      }
+    }
+  },
+  "os_fingerprint_fallback_rules": [
+    {
+      "pattern": "Windows Server",
+      "asset_class": "WinServer"
+    },
+    {
+      "pattern": "Windows 10|Windows 11|Windows 7|Windows 8",
+      "asset_class": "Workstation"
+    },
+    {
+      "pattern": "Linux|Ubuntu|Red Hat|RHEL|CentOS|Debian|SUSE|Rocky|AlmaLinux|Amazon Linux|Oracle Linux|FreeBSD",
+      "asset_class": "LinuxServer"
+    }
+  ]
+}

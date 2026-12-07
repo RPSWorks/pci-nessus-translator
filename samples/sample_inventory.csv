@@ -1,0 +1,7 @@
+Hostname,IP,AssetClass,ScopeTier,Owner,Notes
+CORP-LAPTOP-01.example.internal,198.51.100.15,Workstation,OutOfScope,Endpoint-IT,Corporate VLAN 40 segmented from CDE firewall zone
+ADMIN-JUMP-01.example.internal,192.0.2.10,Workstation,Connected,SecOps-IAM,Privileged admin jump workstation with Entra MFA
+W365-FIN-01.example.internal,192.0.2.25,Windows365,Connected,Finance-Ops,Persistent Windows 365 Cloud PC accessing payment portal
+AVD-POOL-01.example.internal,192.0.2.40,VDI,CDE,VDI-Platform,Non-persistent pooled AVD session host in CDE subnet
+PAY-WIN-01.example.internal,203.0.113.10,WinServer,CDE,Payments-Infra,Windows Server 2022 payment gateway host
+PAY-LNX-01.example.internal,203.0.113.20,LinuxServer,CDE,Payments-Infra,RHEL 9 settlement API server

@@ -1,0 +1,168 @@
+<?xml version="1.0" ?>
+<NessusClientData_v2>
+  <Policy>
+    <policyName>PCI-DSS-v4.0.1-Internal-Quarterly-Sample</policyName>
+  </Policy>
+  <Report name="Synthetic Anonymized Mixed-Fleet Scan">
+
+    <!-- 1. OutOfScope Corporate Laptop (All findings must route to Bucket 2 QSA Pushback) -->
+    <ReportHost name="198.51.100.15">
+      <HostProperties>
+        <tag name="host-ip">198.51.100.15</tag>
+        <tag name="host-fqdn">CORP-LAPTOP-01.example.internal</tag>
+        <tag name="operating-system">Microsoft Windows 11 Enterprise</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information">
+        <plugin_output>Information about this scan :
+Credentialed checks : no</plugin_output>
+      </ReportItem>
+      <ReportItem port="445" svc_name="cifs" protocol="tcp" severity="2" pluginID="57608" pluginName="SMB Signing not required">
+        <cvss_base_score>5.3</cvss_base_score>
+        <synopsis>Signing is not required on the remote SMB server.</synopsis>
+      </ReportItem>
+      <ReportItem port="443" svc_name="www" protocol="tcp" severity="2" pluginID="104743" pluginName="TLS Version 1.0 Protocol Detection">
+        <synopsis>The remote service accepts connections encrypted using TLS 1.0.</synopsis>
+      </ReportItem>
+    </ReportHost>
+
+    <!-- 2. Connected Admin Jump Workstation -->
+    <ReportHost name="192.0.2.10">
+      <HostProperties>
+        <tag name="host-ip">192.0.2.10</tag>
+        <tag name="host-fqdn">ADMIN-JUMP-01.example.internal</tag>
+        <tag name="operating-system">Microsoft Windows 11 Enterprise</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information">
+        <plugin_output>Information about this scan :
+Credentialed checks : yes</plugin_output>
+      </ReportItem>
+      <ReportItem port="445" svc_name="cifs" protocol="tcp" severity="2" pluginID="57608" pluginName="SMB Signing not required">
+        <cvss_base_score>5.3</cvss_base_score>
+        <synopsis>Signing is not required on the remote SMB server.</synopsis>
+      </ReportItem>
+      <ReportItem port="3389" svc_name="msrdp" protocol="tcp" severity="2" pluginID="58453" pluginName="Terminal Services Doesn't Use Network Level Authentication (NLA) Only">
+        <cvss3_base_score>5.9</cvss3_base_score>
+        <synopsis>The remote Terminal Services service is not configured to require NLA.</synopsis>
+      </ReportItem>
+      <!-- Low CVSS (3.1) with severity=2: MUST be filtered out (proves severity attribute is NOT treated as CVSS) -->
+      <ReportItem port="443" svc_name="www" protocol="tcp" severity="2" pluginID="999902" pluginName="Synthetic Low CVSS Info Disclosure">
+        <cvss3_base_score>3.1</cvss3_base_score>
+        <synopsis>Low risk informational finding below PCI 4.0 threshold.</synopsis>
+      </ReportItem>
+    </ReportHost>
+
+    <!-- 3. Connected Persistent Windows 365 Cloud PC -->
+    <ReportHost name="192.0.2.25">
+      <HostProperties>
+        <tag name="host-ip">192.0.2.25</tag>
+        <tag name="host-fqdn">W365-FIN-01.example.internal</tag>
+        <tag name="operating-system">Microsoft Windows 11 Enterprise</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information">
+        <plugin_output>Information about this scan :
+Credentialed checks : yes</plugin_output>
+      </ReportItem>
+      <ReportItem port="445" svc_name="cifs" protocol="tcp" severity="2" pluginID="57608" pluginName="SMB Signing not required">
+        <cvss_base_score>5.3</cvss_base_score>
+      </ReportItem>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="2" pluginID="63155" pluginName="Microsoft Windows Unquoted Service Path Enumeration">
+        <cvss3_base_score>6.7</cvss3_base_score>
+        <plugin_output>ExampleAgent : C:\Program Files\Example Vendor\Agent\agent.exe</plugin_output>
+      </ReportItem>
+    </ReportHost>
+
+    <!-- 4. CDE Non-Persistent VDI Host (Unauthenticated scan -> triggers Req 11.3.1.2 Alert) -->
+    <ReportHost name="192.0.2.40">
+      <HostProperties>
+        <tag name="host-ip">192.0.2.40</tag>
+        <tag name="host-fqdn">AVD-POOL-01.example.internal</tag>
+        <tag name="operating-system">Microsoft Windows 11 Enterprise multi-session</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information">
+        <plugin_output>Information about this scan :
+Credentialed checks : no</plugin_output>
+      </ReportItem>
+      <ReportItem port="3389" svc_name="msrdp" protocol="tcp" severity="2" pluginID="18405" pluginName="Microsoft Windows Remote Desktop Protocol Server Man-in-the-Middle Weakness">
+        <cvss3_base_score>5.9</cvss3_base_score>
+      </ReportItem>
+    </ReportHost>
+
+    <!-- 5. CDE Windows Server (Multi-port TLS 1.0 Auto-Fail + SWEET32 + SMB Signing + Non-applicable Linux SSH plugin) -->
+    <ReportHost name="203.0.113.10">
+      <HostProperties>
+        <tag name="host-ip">203.0.113.10</tag>
+        <tag name="host-fqdn">PAY-WIN-01.example.internal</tag>
+        <tag name="operating-system">Microsoft Windows Server 2022 Standard</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information">
+        <plugin_output>Information about this scan :
+Credentialed checks : yes</plugin_output>
+      </ReportItem>
+      <!-- Multi-port TLS 1.0 with NO cvss tags: MUST still fail via pci_auto_fail and merge ports 443 + 3389 -->
+      <ReportItem port="443" svc_name="www" protocol="tcp" severity="0" pluginID="104743" pluginName="TLS Version 1.0 Protocol Detection">
+        <synopsis>TLSv1.0 is enabled on HTTPS.</synopsis>
+      </ReportItem>
+      <ReportItem port="3389" svc_name="msrdp" protocol="tcp" severity="0" pluginID="104743" pluginName="TLS Version 1.0 Protocol Detection">
+        <synopsis>TLSv1.0 is enabled on RDP.</synopsis>
+      </ReportItem>
+      <ReportItem port="443" svc_name="www" protocol="tcp" severity="2" pluginID="42873" pluginName="SSL Medium Strength Cipher Suites Supported (SWEET32)">
+        <cvss3_base_score>5.3</cvss3_base_score>
+      </ReportItem>
+      <ReportItem port="445" svc_name="cifs" protocol="tcp" severity="2" pluginID="57608" pluginName="SMB Signing not required">
+        <cvss_base_score>5.3</cvss_base_score>
+      </ReportItem>
+      <!-- Non-applicable Linux-only plugin on WinServer -> routes to Bucket 2 -->
+      <ReportItem port="22" svc_name="ssh" protocol="tcp" severity="1" pluginID="70658" pluginName="SSH Server CBC Mode Ciphers Enabled">
+        <cvss3_base_score>4.3</cvss3_base_score>
+      </ReportItem>
+    </ReportHost>
+
+    <!-- 6. CDE Linux Server (SSH CBC/MAC + Unmapped High-CVSS Bucket 3) -->
+    <ReportHost name="203.0.113.20">
+      <HostProperties>
+        <tag name="host-ip">203.0.113.20</tag>
+        <tag name="host-fqdn">PAY-LNX-01.example.internal</tag>
+        <tag name="operating-system">Red Hat Enterprise Linux 9.4</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information">
+        <plugin_output>Information about this scan :
+Credentialed checks : yes</plugin_output>
+      </ReportItem>
+      <ReportItem port="22" svc_name="ssh" protocol="tcp" severity="1" pluginID="70658" pluginName="SSH Server CBC Mode Ciphers Enabled">
+        <cvss3_base_score>4.3</cvss3_base_score>
+      </ReportItem>
+      <ReportItem port="22" svc_name="ssh" protocol="tcp" severity="1" pluginID="71049" pluginName="SSH Weak MAC Algorithms Enabled">
+        <cvss3_base_score>4.3</cvss3_base_score>
+      </ReportItem>
+      <ReportItem port="8443" svc_name="https" protocol="tcp" severity="3" pluginID="999901" pluginName="Synthetic Unmapped High-CVSS Application Vulnerability">
+        <cvss3_base_score>7.5</cvss3_base_score>
+        <cve>CVE-2025-00001</cve>
+        <synopsis>Synthetic unmapped high-severity finding for Bucket 3 testing.</synopsis>
+        <solution>Upgrade the affected web application framework.</solution>
+      </ReportItem>
+    </ReportHost>
+
+    <!-- 7. Uninventoried Shadow Linux Host (Tests Plugin 11936 fallback + fail-safe Connected scope + Unsupported OS Auto-Fail) -->
+    <ReportHost name="203.0.113.99">
+      <HostProperties>
+        <tag name="host-ip">203.0.113.99</tag>
+      </HostProperties>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information">
+        <plugin_output>Information about this scan :
+Credentialed checks : yes</plugin_output>
+      </ReportItem>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="11936" pluginName="OS Identification">
+        <plugin_output>Remote operating system : Ubuntu Linux 18.04 LTS
+Confidence level : 95</plugin_output>
+      </ReportItem>
+      <ReportItem port="0" svc_name="general" protocol="tcp" severity="4" pluginID="33850" pluginName="Unix Operating System Unsupported Version Detection">
+        <synopsis>The remote Linux OS has reached End of Life.</synopsis>
+      </ReportItem>
+      <ReportItem port="8443" svc_name="https" protocol="tcp" severity="3" pluginID="999901" pluginName="Synthetic Unmapped High-CVSS Application Vulnerability">
+        <cvss3_base_score>7.5</cvss3_base_score>
+        <cve>CVE-2025-00001</cve>
+      </ReportItem>
+    </ReportHost>
+
+  </Report>
+</NessusClientData_v2>

@@ -1,0 +1,31 @@
+# ==============================================================================
+# Strict Repo Sanitization — Block Real Scan Data, Inventories & Evidence
+# ==============================================================================
+# Never commit real corporate vulnerability scans, asset lists, or evidence.
+
+*.nessus
+*.csv
+*.local.json
+*.xml
+*.pdf
+*.html
+
+# Directories for local operational data
+scans/
+/scans/
+evidence_out/
+/evidence_out/
+output/
+tmp/
+
+# Explicitly allow ONLY anonymized public test fixtures in samples/
+!samples/sample_inventory.csv
+!samples/sample_scan.nessus
+
+# OS & Editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/

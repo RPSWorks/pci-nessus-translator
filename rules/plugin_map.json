@@ -1,0 +1,532 @@
+{
+  "schema_version": "1.1.0",
+  "pci_dss_version": "4.0.1",
+  "plugins": {
+    "19506": {
+      "plugin_id": "19506",
+      "plugin_verified": false,
+      "title": "Nessus Scan Information (Credentialed Scan Verification)",
+      "category": "Scan Hygiene",
+      "pci_req": "11.3.1.2",
+      "pci_auto_fail": false,
+      "is_scan_metadata": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer"],
+      "plain_english": "Records whether Nessus authenticated successfully to the target host. Under PCI DSS v4.0.1 Req 11.3.1.2, internal vulnerability scans MUST be performed via authenticated (credentialed) scanning on all in-scope systems so missing patches, registry settings, and local package vulnerabilities are detected.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > User Rights Assignment > 'Access this computer from the network' & Windows Defender Firewall > Allow inbound File and Printer Sharing (TCP 445) + WMI from Nessus Scanner IP only",
+        "intune_path": "Endpoint security > Firewall > Windows Firewall Rules (Allow TCP 445/135 from Scanner Subnet) + Account protection > Local user group membership (Dedicated Scan Service Account)",
+        "powershell_fix": "# Verify RemoteRegistry & WinRM/SMB access from scanner subnet (example for dedicated scanner IP 10.10.50.10)\nSet-Service -Name RemoteRegistry -StartupType Automatic; Start-Service RemoteRegistry\nNew-NetFirewallRule -DisplayName 'PCI-Nessus-SMB-In' -Direction Inbound -Protocol TCP -LocalPort 445 -RemoteAddress '10.10.50.10' -Action Allow",
+        "bash_fix": "# Ensure dedicated Nessus scan user has SSH key auth and passwordless sudo for read-only audit commands\n# /etc/sudoers.d/nessus-scan (mode 0440):\n# nessus_svc ALL=(ALL) NOPASSWD: ALL",
+        "azure_check": "N/A (Azure PaaS is assessed via Azure Resource Graph control-plane queries rather than OS credentials)"
+      },
+      "verify_cmd": "Get-Service RemoteRegistry,LanmanServer | Select-Object Name,Status,StartType"
+    },
+    "11936": {
+      "plugin_id": "11936",
+      "plugin_verified": false,
+      "title": "OS Identification",
+      "category": "Scan Hygiene",
+      "pci_req": "12.5.1",
+      "pci_auto_fail": false,
+      "is_scan_metadata": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "Identifies the remote operating system fingerprint. Used by pci-nessus-translator as a fallback classifier when a scanned IP/hostname is missing from the PCI DSS v4.0.1 Req 12.5.1 system-component inventory.",
+      "remediation": {
+        "gpo_path": "N/A (Informational — reconcile host into authoritative PCI Asset Inventory per Req 12.5.1)",
+        "intune_path": "Devices > All devices (Verify host is enrolled and tagged with PCI ScopeTier)",
+        "powershell_fix": "# Export local OS identity for CMDB reconciliation\nGet-CimInstance Win32_OperatingSystem | Select-Object CSName,Caption,Version,BuildNumber",
+        "bash_fix": "cat /etc/os-release && uname -r",
+        "azure_check": "az resource list --query \"[].{Name:name,Type:type,RG:resourceGroup}\" -o table"
+      },
+      "verify_cmd": "Get-CimInstance Win32_OperatingSystem | Select-Object CSName,Caption,Version"
+    },
+    "104743": {
+      "plugin_id": "104743",
+      "plugin_verified": false,
+      "title": "TLS Version 1.0 Protocol Detection",
+      "category": "Cryptography / TLS",
+      "pci_req": "4.2.1 / 2.2.7",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "The service still accepts deprecated TLS 1.0 connections. PCI DSS v4.0.1 Req 4.2.1 requires strong cryptography; SSL and early TLS (TLS 1.0/1.1) are not considered strong cryptography per PCI SSC guidance and fail ASV scans.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Preferences > Windows Settings > Registry > HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.0\\Server (Enabled=0, DisabledByDefault=1) and Client (Enabled=0, DisabledByDefault=1)",
+        "intune_path": "Devices > Configuration > Create Profile > Settings Catalog > Cryptography (or Custom OMA-URI / Platform Script to disable Schannel TLS 1.0 Server & Client keys)",
+        "powershell_fix": "$base = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.0'\nforeach ($role in @('Server','Client')) {\n  $p = Join-Path $base $role\n  New-Item -Path $p -Force | Out-Null\n  New-ItemProperty -Path $p -Name 'Enabled' -Value 0 -PropertyType DWord -Force | Out-Null\n  New-ItemProperty -Path $p -Name 'DisabledByDefault' -Value 1 -PropertyType DWord -Force | Out-Null\n}\n# Reboot required for Schannel changes to take effect",
+        "bash_fix": "# RHEL 8/9+: enforce system-wide TLS 1.2+ crypto policy\nsudo update-crypto-policies --set DEFAULT\n# For Nginx: ssl_protocols TLSv1.2 TLSv1.3;  | For Apache: SSLProtocol -all +TLSv1.2 +TLSv1.3",
+        "azure_check": "az storage account update --name <account> --resource-group <rg> --min-tls-version TLS1_2"
+      },
+      "verify_cmd": "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.0\\Server' -ErrorAction SilentlyContinue | Select-Object Enabled,DisabledByDefault"
+    },
+    "157288": {
+      "plugin_id": "157288",
+      "plugin_verified": false,
+      "title": "TLS Version 1.1 Protocol Deprecated",
+      "category": "Cryptography / TLS",
+      "pci_req": "4.2.1 / 2.2.7",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "The service accepts deprecated TLS 1.1 connections. PCI DSS v4.0.1 Req 4.2.1 requires strong cryptography; SSL and early TLS (TLS 1.0/1.1) are not considered strong cryptography per PCI SSC guidance and fail ASV scans.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Preferences > Windows Settings > Registry > HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.1\\Server (Enabled=0, DisabledByDefault=1) and Client (Enabled=0, DisabledByDefault=1)",
+        "intune_path": "Devices > Scripts and remediations > Remediations (Deploy Schannel TLS 1.1 disablement + TLS 1.2 enablement script)",
+        "powershell_fix": "$base = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.1'\nforeach ($role in @('Server','Client')) {\n  $p = Join-Path $base $role\n  New-Item -Path $p -Force | Out-Null\n  New-ItemProperty -Path $p -Name 'Enabled' -Value 0 -PropertyType DWord -Force | Out-Null\n  New-ItemProperty -Path $p -Name 'DisabledByDefault' -Value 1 -PropertyType DWord -Force | Out-Null\n}\n# Ensure TLS 1.2 is explicitly enabled and reboot",
+        "bash_fix": "# RHEL 8/9+: sudo update-crypto-policies --set DEFAULT\n# OpenSSL/Nginx/Apache: restrict ssl_protocols / SSLProtocol to TLSv1.2 TLSv1.3 only, then reload daemon",
+        "azure_check": "az webapp config set --name <app> --resource-group <rg> --min-tls-version 1.2"
+      },
+      "verify_cmd": "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.1\\Server' -ErrorAction SilentlyContinue | Select-Object Enabled,DisabledByDefault"
+    },
+    "20007": {
+      "plugin_id": "20007",
+      "plugin_verified": false,
+      "title": "SSL Version 2 and 3 Protocol Detection",
+      "category": "Cryptography / TLS",
+      "pci_req": "4.2.1 / 2.2.7",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "The host supports broken SSLv2 or SSLv3 protocols (vulnerable to POODLE/DROWN). PCI DSS v4.0.1 Req 4.2.1 requires strong cryptography; SSL and early TLS are not considered strong cryptography per PCI SSC guidance and fail ASV scans.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Preferences > Windows Settings > Registry > HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\SSL 2.0 & SSL 3.0 (Server & Client: Enabled=0, DisabledByDefault=1)",
+        "intune_path": "Devices > Scripts and remediations > Remediations (Disable Schannel SSL 2.0 and SSL 3.0 keys)",
+        "powershell_fix": "foreach ($proto in @('SSL 2.0','SSL 3.0')) {\n  foreach ($role in @('Server','Client')) {\n    $p = \"HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\$proto\\$role\"\n    New-Item -Path $p -Force | Out-Null\n    New-ItemProperty -Path $p -Name 'Enabled' -Value 0 -PropertyType DWord -Force | Out-Null\n    New-ItemProperty -Path $p -Name 'DisabledByDefault' -Value 1 -PropertyType DWord -Force | Out-Null\n  }\n}",
+        "bash_fix": "# Disable SSLv2/SSLv3 in web/app configs (e.g., Apache: SSLProtocol -all +TLSv1.2 +TLSv1.3; Nginx: ssl_protocols TLSv1.2 TLSv1.3;)\nsudo update-crypto-policies --set FUTURE",
+        "azure_check": "az storage account list --query \"[?minimumTlsVersion!='TLS1_2'].{Name:name,MinTLS:minimumTlsVersion}\" -o table"
+      },
+      "verify_cmd": "Get-ChildItem 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\SSL*' -Recurse -ErrorAction SilentlyContinue | Get-ItemProperty"
+    },
+    "42873": {
+      "plugin_id": "42873",
+      "plugin_verified": false,
+      "title": "SSL Medium Strength Cipher Suites Supported (SWEET32)",
+      "category": "Cryptography / TLS",
+      "pci_req": "4.2.1 / 2.2.7",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "The TLS service allows 64-bit block ciphers (like 3DES) or medium-strength ciphers (<112 bits) vulnerable to the SWEET32 birthday attack. PCI DSS v4.0.1 requires strong cryptography only.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Administrative Templates > Network > SSL Configuration Settings > SSL Cipher Suite Order (Enable and list only TLS 1.3 and TLS 1.2 ECDHE/AES-GCM suites; remove 3DES/RC4/DES)",
+        "intune_path": "Devices > Configuration > Settings Catalog > Cryptography > SSL Cipher Suite Order (Remove Triple DES 168 and RC4)",
+        "powershell_fix": "$p = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\Triple DES 168'\nNew-Item -Path $p -Force | Out-Null\nNew-ItemProperty -Path $p -Name 'Enabled' -Value 0 -PropertyType DWord -Force | Out-Null\n# Also disable RC4 40/56/128 and DES 56/56, then reboot",
+        "bash_fix": "# Exclude 3DES/RC4/EXPORT/MD5 from TLS cipher strings (e.g. HIGH:!aNULL:!MD5:!3DES:!RC4:!CAMELLIA) and reload service\nsudo update-crypto-policies --set DEFAULT",
+        "azure_check": "Verify App Gateway / Front Door TLS policy is set to AppGwSslPolicy20220101 or newer"
+      },
+      "verify_cmd": "Get-TlsCipherSuite | Where-Object { $_.Name -match '3DES|RC4|DES|NULL|EXP' } | Select-Object Name"
+    },
+    "51192": {
+      "plugin_id": "51192",
+      "plugin_verified": false,
+      "title": "SSL Certificate Cannot Be Trusted",
+      "category": "Cryptography / TLS",
+      "pci_req": "4.2.1.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "The TLS endpoint presents a self-signed certificate or a certificate chained to an untrusted/unknown CA. PCI DSS v4.0.1 Req 4.2.1.1 requires maintaining an inventory of trusted keys/certificates and ensuring valid, trusted certificates for transmissions.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Policies > Windows Settings > Security Settings > Public Key Policies > Autoenrollment (Enroll from internal Enterprise PKI or trusted public CA) + Trusted Root Certification Authorities",
+        "intune_path": "Devices > Configuration > Templates > SCEP / PKCS certificate & Trusted certificate profiles",
+        "powershell_fix": "# Inspect bound certificates on IIS/RDP/WinRM and replace self-signed certs with Enterprise PKI or public CA certs\nGet-ChildItem Cert:\\LocalMachine\\My | Select-Object Subject,Issuer,NotAfter,Thumbprint",
+        "bash_fix": "# Replace self-signed cert with CA-signed fullchain certificate and reload web/service daemon\nopenssl x509 -in /etc/ssl/certs/server.crt -noout -subject -issuer -dates",
+        "azure_check": "Verify Azure Key Vault / App Service certificates are issued by a trusted CA and auto-rotated"
+      },
+      "verify_cmd": "Get-ChildItem Cert:\\LocalMachine\\My | Where-Object { $_.Subject -eq $_.Issuer } | Select-Object Subject,NotAfter,Thumbprint"
+    },
+    "15901": {
+      "plugin_id": "15901",
+      "plugin_verified": false,
+      "title": "SSL Certificate Expiry",
+      "category": "Cryptography / TLS",
+      "pci_req": "4.2.1.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "A TLS/SSL certificate presented by the host has expired. Expired certificates violate PCI DSS v4.0.1 Req 4.2.1.1 (valid, non-expired certificates) and break trust verification.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Policies > Windows Settings > Security Settings > Public Key Policies > Certificate Services Client - Auto-Enrollment (Enable Renew expired certificates)",
+        "intune_path": "Devices > Configuration > PKCS/SCEP Certificate Profile (Configure Renewal threshold % <= 20%)",
+        "powershell_fix": "# List expired certificates in LocalMachine\\My and renew via certutil -pulse or PKI re-issuance\nGet-ChildItem Cert:\\LocalMachine\\My | Where-Object { $_.NotAfter -lt (Get-Date) } | Select-Object Subject,NotAfter,Thumbprint",
+        "bash_fix": "# Renew certificate (e.g., certbot renew or internal ACME/PKI) and reload bound service\nsudo certbot renew --dry-run",
+        "azure_check": "Check Azure Key Vault certificate expiry alerts and enable automated lifecycle rotation"
+      },
+      "verify_cmd": "Get-ChildItem Cert:\\LocalMachine\\My | Where-Object { $_.NotAfter -lt (Get-Date).AddDays(30) } | Select-Object Subject,NotAfter,Thumbprint"
+    },
+    "35291": {
+      "plugin_id": "35291",
+      "plugin_verified": false,
+      "title": "SSL Certificate Signed Using Weak Hashing Algorithm (SHA-1 / MD5)",
+      "category": "Cryptography / TLS",
+      "pci_req": "4.2.1",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer", "AzurePaaS"],
+      "plain_english": "The TLS certificate is signed with a cryptographically broken hash algorithm (SHA-1 or MD5). PCI DSS v4.0.1 requires SHA-256 or stronger.",
+      "remediation": {
+        "gpo_path": "Reissue certificate from Enterprise CA configured with SHA256 signature hash algorithm",
+        "intune_path": "Devices > Configuration > SCEP Certificate Profile > Hash algorithm = SHA-2",
+        "powershell_fix": "# Identify SHA-1/MD5 certs in LocalMachine\\My and re-enroll with SHA-256\nGet-ChildItem Cert:\\LocalMachine\\My | Where-Object { $_.SignatureAlgorithm.FriendlyName -match 'sha1|md5' } | Select-Object Subject,@{N='SigAlg';E={$_.SignatureAlgorithm.FriendlyName}}",
+        "bash_fix": "# Reissue CSR with -sha256: openssl req -new -sha256 -key server.key -out server.csr",
+        "azure_check": "Verify Key Vault certificate policy uses SHA-256 or stronger"
+      },
+      "verify_cmd": "Get-ChildItem Cert:\\LocalMachine\\My | Where-Object { $_.SignatureAlgorithm.FriendlyName -match 'sha1|md5' } | Select-Object Subject,Thumbprint"
+    },
+    "57608": {
+      "plugin_id": "57608",
+      "plugin_verified": false,
+      "title": "SMB Signing Not Required",
+      "category": "Windows / SMB / AD",
+      "pci_req": "2.2.7 / 4.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer"],
+      "plain_english": "SMB message signing is not required on this host, allowing NTLM relay and man-in-the-middle attacks on internal file/RPC traffic.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > Security Options > 'Microsoft network server: Digitally sign communications (always)' = Enabled AND 'Microsoft network client: Digitally sign communications (always)' = Enabled",
+        "intune_path": "Devices > Configuration > Settings Catalog > Local Policies Security Options > 'Microsoft Network Server Digitally Sign Communications Always' = Enabled & 'Microsoft Network Client Digitally Sign Communications Always' = Enabled",
+        "powershell_fix": "Set-SmbServerConfiguration -RequireSecuritySignature $true -EnableSecuritySignature $true -Force\nSet-SmbClientConfiguration -RequireSecuritySignature $true -EnableSecuritySignature $true -Force",
+        "bash_fix": "# For Samba (/etc/samba/smb.conf under [global]):\n# server signing = mandatory\n# client signing = mandatory\n# Then: sudo systemctl restart smbd",
+        "azure_check": "For Azure Files, enforce SMB 3.1.1 with AES-256-GCM encryption via Storage Account File Share security settings"
+      },
+      "verify_cmd": "Get-SmbServerConfiguration | Select-Object RequireSecuritySignature,EnableSecuritySignature"
+    },
+    "96982": {
+      "plugin_id": "96982",
+      "plugin_verified": false,
+      "title": "SMBv1 Enabled (Deprecated Protocol)",
+      "category": "Windows / SMB / AD",
+      "pci_req": "2.2.5 / 6.3.3",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "Legacy SMBv1 protocol is enabled. SMBv1 is insecure, lacks modern encryption/signing protections, and is the primary vector for EternalBlue/WannaCry-class exploits.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Preferences > Windows Settings > Registry > HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters\\SMB1 (REG_DWORD = 0)",
+        "intune_path": "Devices > Scripts and remediations > Remediations (Disable SMBv1 via Set-SmbServerConfiguration / Disable-WindowsOptionalFeature)",
+        "powershell_fix": "Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force\nDisable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction SilentlyContinue",
+        "bash_fix": "# For Samba (/etc/samba/smb.conf under [global]): server min protocol = SMB2_10",
+        "azure_check": "Disable SMB 2.1/1.0 in Azure Storage File Share protocol settings (require SMB 3.1.1)"
+      },
+      "verify_cmd": "Get-SmbServerConfiguration | Select-Object EnableSMB1Protocol,EnableSMB2Protocol"
+    },
+    "26920": {
+      "plugin_id": "26920",
+      "plugin_verified": false,
+      "title": "Microsoft Windows SMB NULL Session Authentication",
+      "category": "Windows / SMB / AD",
+      "pci_req": "2.2.2 / 7.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "The Windows host permits unauthenticated (NULL session) SMB connections, allowing anonymous attackers to enumerate shares, users, or domain policies.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > Security Options > 'Network access: Restrict anonymous access to Named Pipes and Shares' = Enabled, 'Do not allow anonymous enumeration of SAM accounts and shares' = Enabled, 'Shares that can be accessed anonymously' = <empty>",
+        "intune_path": "Devices > Configuration > Settings Catalog > Local Policies Security Options > 'Network Access Restrict Anonymous Access To Named Pipes And Shares' = Enabled & 'Network Access Do Not Allow Anonymous Enumeration Of SAM Accounts And Shares' = Enabled",
+        "powershell_fix": "$lsa = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa'\nSet-ItemProperty -Path $lsa -Name 'RestrictAnonymous' -Value 1 -Type DWord\nSet-ItemProperty -Path $lsa -Name 'RestrictAnonymousSAM' -Value 1 -Type DWord\nSet-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanManServer\\Parameters' -Name 'RestrictNullSessAccess' -Value 1 -Type DWord",
+        "bash_fix": "# For Samba (/etc/samba/smb.conf): map to guest = Never; restrict anonymous = 2",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' | Select-Object RestrictAnonymous,RestrictAnonymousSAM"
+    },
+    "10394": {
+      "plugin_id": "10394",
+      "plugin_verified": false,
+      "title": "Microsoft Windows SMB Log In Possible (Null/Guest Session)",
+      "category": "Windows / SMB / AD",
+      "pci_req": "2.2.2 / 8.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "Nessus was able to log into SMB using a NULL or Guest account. Anonymous or guest authentication violates PCI DSS unique user identification and least privilege requirements.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > Security Options > 'Accounts: Guest account status' = Disabled & 'Network access: Let Everyone permissions apply to anonymous users' = Disabled",
+        "intune_path": "Devices > Configuration > Settings Catalog > Local Policies Security Options > 'Accounts Enable Guest Account Status' = Disabled",
+        "powershell_fix": "Disable-LocalUser -Name 'Guest' -ErrorAction SilentlyContinue\nSet-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name 'EveryoneIncludesAnonymous' -Value 0 -Type DWord",
+        "bash_fix": "# For Samba: ensure 'guest ok = no' on all shares and 'map to guest = Never'",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "Get-LocalUser -Name Guest -ErrorAction SilentlyContinue | Select-Object Name,Enabled"
+    },
+    "18405": {
+      "plugin_id": "18405",
+      "plugin_verified": false,
+      "title": "Microsoft Windows Remote Desktop Protocol Server Man-in-the-Middle Weakness",
+      "category": "Windows / RDP",
+      "pci_req": "2.2.7 / 4.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "RDP is configured to use native RDP Security Layer instead of TLS (SSL) with Network Level Authentication, exposing remote administrative sessions to MitM interception.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Administrative Templates > Windows Components > Remote Desktop Services > Remote Desktop Session Host > Security > 'Require use of specific security layer for remote (RDP) connections' = Enabled (SSL)",
+        "intune_path": "Devices > Configuration > Settings Catalog > Administrative Templates > Windows Components > Remote Desktop Services > Remote Desktop Session Host > Security > 'Require use of specific security layer for remote (RDP) connections' = SSL (TLS 1.0+)",
+        "powershell_fix": "$rdp = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp'\nSet-ItemProperty -Path $rdp -Name 'SecurityLayer' -Value 2 -Type DWord\nSet-ItemProperty -Path $rdp -Name 'UserAuthentication' -Value 1 -Type DWord\nSet-ItemProperty -Path $rdp -Name 'MinEncryptionLevel' -Value 3 -Type DWord",
+        "bash_fix": "N/A (Windows RDP)",
+        "azure_check": "Enforce Azure Bastion or Private Endpoints for RDP access; block TCP 3389 from Internet in NSGs"
+      },
+      "verify_cmd": "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' | Select-Object SecurityLayer,UserAuthentication,MinEncryptionLevel"
+    },
+    "58453": {
+      "plugin_id": "58453",
+      "plugin_verified": false,
+      "title": "Terminal Services Doesn't Use Network Level Authentication (NLA) Only",
+      "category": "Windows / RDP",
+      "pci_req": "2.2.7 / 8.3.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "Remote Desktop Services accepts connections without Network Level Authentication (NLA), exposing the pre-authentication login screen to DoS and credential-stuffing/BlueKeep-style attacks.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Administrative Templates > Windows Components > Remote Desktop Services > Remote Desktop Session Host > Security > 'Require user authentication for remote connections by using Network Level Authentication' = Enabled",
+        "intune_path": "Devices > Configuration > Settings Catalog > Remote Desktop Services > Remote Desktop Session Host > Security > 'Require user authentication for remote connections by using Network Level Authentication' = Enabled",
+        "powershell_fix": "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name 'UserAuthentication' -Value 1 -Type DWord",
+        "bash_fix": "N/A (Windows RDP)",
+        "azure_check": "Verify Azure VM / AVD session host golden image enforces NLA (UserAuthentication = 1)"
+      },
+      "verify_cmd": "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' | Select-Object UserAuthentication"
+    },
+    "57690": {
+      "plugin_id": "57690",
+      "plugin_verified": false,
+      "title": "Terminal Services Encryption Level is Medium or Low",
+      "category": "Windows / RDP",
+      "pci_req": "2.2.7 / 4.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "RDP encryption level is set below 'High' (128-bit / FIPS-compliant), weakening confidentiality of remote administrative sessions.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Administrative Templates > Windows Components > Remote Desktop Services > Remote Desktop Session Host > Security > 'Set client connection encryption level' = Enabled (High Level)",
+        "intune_path": "Devices > Configuration > Settings Catalog > Remote Desktop Services > Remote Desktop Session Host > Security > 'Set client connection encryption level' = High Level",
+        "powershell_fix": "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name 'MinEncryptionLevel' -Value 3 -Type DWord",
+        "bash_fix": "N/A (Windows RDP)",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' | Select-Object MinEncryptionLevel"
+    },
+    "63155": {
+      "plugin_id": "63155",
+      "plugin_verified": false,
+      "title": "Microsoft Windows Unquoted Service Path Enumeration",
+      "category": "Windows / Local Privilege Escalation",
+      "pci_req": "2.2.4 / 6.3.3",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "One or more Windows services have an executable path containing spaces without enclosing quotes, which can allow local privilege escalation to SYSTEM if a parent directory is writable.",
+      "remediation": {
+        "gpo_path": "Remediate via software vendor update or Startup Script quoting ImagePath values in HKLM\\SYSTEM\\CurrentControlSet\\Services\\<ServiceName>",
+        "intune_path": "Devices > Scripts and remediations > Remediations (Audit and quote unquoted ImagePath values containing spaces)",
+        "powershell_fix": "# Audit ALL unquoted service paths containing spaces (including under Windows subdirectories), then wrap executable path in double quotes while preserving arguments\nGet-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName -notmatch '^\"' -and $_.PathName -match ' ' } | Select-Object Name,PathName",
+        "bash_fix": "N/A (Windows Services)",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "Get-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName -notmatch '^\"' -and $_.PathName -match ' ' } | Select-Object Name,PathName"
+    },
+    "166555": {
+      "plugin_id": "166555",
+      "plugin_verified": false,
+      "title": "WinVerifyTrust Signature Validation CVE-2013-3900 Mitigation (EnableCertPaddingCheck)",
+      "category": "Windows / Registry Mitigations",
+      "pci_req": "6.3.3 / 2.2.4",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "The opt-in EnableCertPaddingCheck mitigation for WinVerifyTrust signature validation (CVE-2013-3900) is not enabled in the Windows registry, allowing crafted Authenticode signature padding on PE binaries.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Preferences > Windows Settings > Registry > Set EnableCertPaddingCheck (REG_DWORD=1) under both HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Wintrust\\Config and HKLM\\SOFTWARE\\Wow6432Node\\Microsoft\\Cryptography\\Wintrust\\Config",
+        "intune_path": "Devices > Scripts and remediations > Remediations (Set EnableCertPaddingCheck=1 in both 64-bit and Wow6432Node Wintrust\\Config keys)",
+        "powershell_fix": "foreach ($p in @('HKLM:\\SOFTWARE\\Microsoft\\Cryptography\\Wintrust\\Config','HKLM:\\SOFTWARE\\Wow6432Node\\Microsoft\\Cryptography\\Wintrust\\Config')) {\n  New-Item -Path $p -Force | Out-Null\n  New-ItemProperty -Path $p -Name 'EnableCertPaddingCheck' -Value 1 -PropertyType DWord -Force | Out-Null\n}\n# Reboot required for mitigation to take effect",
+        "bash_fix": "N/A (Windows WinVerifyTrust)",
+        "azure_check": "N/A (Guest OS registry key applies to Windows IaaS VMs)"
+      },
+      "verify_cmd": "foreach ($p in @('HKLM:\\SOFTWARE\\Microsoft\\Cryptography\\Wintrust\\Config','HKLM:\\SOFTWARE\\Wow6432Node\\Microsoft\\Cryptography\\Wintrust\\Config')) { Get-ItemProperty $p -Name EnableCertPaddingCheck -ErrorAction SilentlyContinue }"
+    },
+    "106156": {
+      "plugin_id": "106156",
+      "plugin_verified": false,
+      "title": "Microsoft Windows Speculative Execution Configuration Check (Meltdown/Spectre)",
+      "category": "Windows / CPU Mitigations",
+      "pci_req": "6.3.3",
+      "pci_auto_fail": false,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "Speculative execution mitigations (CVE-2017-5715 / CVE-2017-5754) are not fully enabled in the Windows kernel/firmware configuration.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Preferences > Windows Settings > Registry > HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management (FeatureSettingsOverride=72, FeatureSettingsOverrideMask=3) + apply OEM BIOS/microcode update",
+        "intune_path": "Devices > Scripts and remediations > Remediations (Configure Speculative Execution registry keys + Windows Update for Business firmware rings)",
+        "powershell_fix": "$mm = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management'\nSet-ItemProperty -Path $mm -Name 'FeatureSettingsOverride' -Value 72 -Type DWord\nSet-ItemProperty -Path $mm -Name 'FeatureSettingsOverrideMask' -Value 3 -Type DWord",
+        "bash_fix": "grep -H . /sys/devices/system/cpu/vulnerabilities/*",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management' | Select-Object FeatureSettingsOverride,FeatureSettingsOverrideMask"
+    },
+    "70658": {
+      "plugin_id": "70658",
+      "plugin_verified": false,
+      "title": "SSH Server CBC Mode Ciphers Enabled",
+      "category": "Linux / SSH",
+      "pci_req": "2.2.7 / 4.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["LinuxServer"],
+      "plain_english": "The SSH daemon permits Cipher Block Chaining (CBC) mode ciphers, which are vulnerable to plaintext recovery attacks. PCI DSS v4.0.1 requires strong AEAD or CTR mode ciphers for non-console administrative access.",
+      "remediation": {
+        "gpo_path": "N/A (Linux SSH)",
+        "intune_path": "N/A (Linux SSH — manage via Ansible / Chef / Puppet / Cloud-Init)",
+        "powershell_fix": "# If OpenSSH Server is running on Windows, edit C:\\ProgramData\\ssh\\sshd_config and restart sshd",
+        "bash_fix": "# Add to /etc/ssh/sshd_config.d/99-pci-crypto.conf (or /etc/ssh/sshd_config):\nCiphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr\n# Validate and reload:\nsudo sshd -t && sudo systemctl reload sshd",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "sshd -T | grep -i '^ciphers '"
+    },
+    "71049": {
+      "plugin_id": "71049",
+      "plugin_verified": false,
+      "title": "SSH Weak MAC Algorithms Enabled",
+      "category": "Linux / SSH",
+      "pci_req": "2.2.7 / 4.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["LinuxServer"],
+      "plain_english": "The SSH daemon supports weak Message Authentication Code (MAC) algorithms such as MD5, SHA-1, or 96-bit MACs.",
+      "remediation": {
+        "gpo_path": "N/A (Linux SSH)",
+        "intune_path": "N/A (Linux SSH)",
+        "powershell_fix": "# If OpenSSH Server is running on Windows, restrict MACs in C:\\ProgramData\\ssh\\sshd_config",
+        "bash_fix": "# Add to /etc/ssh/sshd_config.d/99-pci-crypto.conf:\nMACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com\n# Validate and reload:\nsudo sshd -t && sudo systemctl reload sshd",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "sshd -T | grep -i '^macs '"
+    },
+    "153953": {
+      "plugin_id": "153953",
+      "plugin_verified": false,
+      "title": "SSH Weak Key Exchange Algorithms Enabled",
+      "category": "Linux / SSH",
+      "pci_req": "2.2.7 / 4.2.1",
+      "pci_auto_fail": false,
+      "applicable_classes": ["LinuxServer"],
+      "plain_english": "The SSH server allows weak Diffie-Hellman key exchange algorithms (e.g., diffie-hellman-group1-sha1 or SHA-1 KEX).",
+      "remediation": {
+        "gpo_path": "N/A (Linux SSH)",
+        "intune_path": "N/A (Linux SSH)",
+        "powershell_fix": "N/A",
+        "bash_fix": "# Add to /etc/ssh/sshd_config.d/99-pci-crypto.conf:\nKexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512\n# Validate and reload:\nsudo sshd -t && sudo systemctl reload sshd",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "sshd -T | grep -i '^kexalgorithms '"
+    },
+    "10881": {
+      "plugin_id": "10881",
+      "plugin_verified": false,
+      "title": "SSH Protocol Versions Supported (SSHv1 Detection)",
+      "category": "Linux / SSH",
+      "pci_req": "2.2.7 / 4.2.1",
+      "pci_auto_fail": false,
+      "autofail_output_regex": "(?im)(?:^\\s*-?\\s*1(?:\\.33|\\.5)?\\s*$|\\bprotocol\\s+1(?:\\.33|\\.5)?\\b|SSH-1\\.)",
+      "applicable_classes": ["LinuxServer", "WinServer"],
+      "plain_english": "Plugin 10881 is informational on SSHv2-only servers, but the scan output matched legacy SSH Protocol v1 (1 / 1.33 / 1.5). SSHv1 has fundamental cryptographic flaws and fails PCI DSS v4.0.1 strong-cryptography requirements.",
+      "remediation": {
+        "gpo_path": "N/A",
+        "intune_path": "N/A",
+        "powershell_fix": "N/A",
+        "bash_fix": "# Ensure 'Protocol 2' is enforced (or upgrade to OpenSSH 7.6+ where SSHv1 is removed):\necho 'Protocol 2' | sudo tee /etc/ssh/sshd_config.d/99-pci-proto.conf\nsudo sshd -t && sudo systemctl reload sshd",
+        "azure_check": "N/A"
+      },
+      "verify_cmd": "sshd -V 2>&1; grep -i '^Protocol' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null"
+    },
+    "10267": {
+      "plugin_id": "10267",
+      "plugin_verified": false,
+      "title": "SSH Server Type and Version Information (Legacy/Banner Audit)",
+      "category": "Linux / SSH",
+      "pci_req": "2.2.7",
+      "pci_auto_fail": false,
+      "applicable_classes": ["LinuxServer", "WinServer"],
+      "plain_english": "Reports the SSH server banner and protocol version. Review if CVSS >= threshold or if SSHv1/outdated OpenSSH version is exposed.",
+      "remediation": {
+        "gpo_path": "N/A",
+        "intune_path": "N/A",
+        "powershell_fix": "N/A",
+        "bash_fix": "# Upgrade OpenSSH via OS package manager and restrict SSH to management subnets:\nsudo apt-get update && sudo apt-get install --only-upgrade openssh-server # or sudo dnf upgrade openssh-server",
+        "azure_check": "Restrict TCP 22 in Azure NSGs to Bastion or Jump Box IPs only"
+      },
+      "verify_cmd": "sshd -V 2>&1"
+    },
+    "42263": {
+      "plugin_id": "42263",
+      "plugin_verified": false,
+      "title": "Unencrypted Telnet Server",
+      "category": "Cleartext Protocols",
+      "pci_req": "2.2.5 / 2.2.7 / 4.2.1",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer"],
+      "plain_english": "An unencrypted Telnet service is listening on the host. Transmitting administrative credentials or commands in cleartext fails PCI DSS v4.0.1 Req 2.2.7 / 4.2.1.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Policies > Windows Settings > Security Settings > System Services > Telnet = Disabled",
+        "intune_path": "Devices > Configuration > Firewall (Block TCP 23) + Remediation script to disable Telnet service",
+        "powershell_fix": "Stop-Service TlntSvr -ErrorAction SilentlyContinue; Set-Service TlntSvr -StartupType Disabled -ErrorAction SilentlyContinue\nDisable-WindowsOptionalFeature -Online -FeatureName TelnetClient -NoRestart -ErrorAction SilentlyContinue",
+        "bash_fix": "sudo systemctl disable --now telnet.socket telnetd 2>/dev/null || true\nsudo apt-get remove -y telnetd || sudo dnf remove -y telnet-server",
+        "azure_check": "Block inbound TCP 23 across all Azure NSGs"
+      },
+      "verify_cmd": "ss -tlnp 2>/dev/null | grep ':23 ' || Get-NetTCPConnection -LocalPort 23 -State Listen -ErrorAction SilentlyContinue"
+    },
+    "10092": {
+      "plugin_id": "10092",
+      "plugin_verified": false,
+      "title": "FTP Server Detection (Cleartext File Transfer)",
+      "category": "Cleartext Protocols",
+      "pci_req": "2.2.5 / 4.2.1",
+      "pci_auto_fail": false,
+      "autofail_output_regex": "^(?s)(?!.*(?i:ftps|auth\\s+tls|ssl\\s+required|tls\\s+required|encrypted)).*(?i:ftp)",
+      "applicable_classes": ["WinServer", "LinuxServer"],
+      "plain_english": "An unencrypted cleartext FTP server was detected (without TLS/FTPS enforcement). Cleartext FTP exposes credentials and file payloads; replace with SFTP (SSH) or FTPS (TLS 1.2+) or disable the service.",
+      "remediation": {
+        "gpo_path": "Disable Microsoft FTP Service (FTPSVC) via Group Policy System Services unless FTPS (TLS 1.2+ Required) is strictly configured",
+        "intune_path": "N/A (Server service)",
+        "powershell_fix": "Stop-Service ftpsvc -ErrorAction SilentlyContinue; Set-Service ftpsvc -StartupType Disabled -ErrorAction SilentlyContinue",
+        "bash_fix": "sudo systemctl disable --now vsftpd proftpd pure-ftpd 2>/dev/null || true",
+        "azure_check": "Ensure App Service ftpsState = FtpsOnly or Disabled"
+      },
+      "verify_cmd": "ss -tlnp 2>/dev/null | grep ':21 ' || Get-NetTCPConnection -LocalPort 21 -State Listen -ErrorAction SilentlyContinue"
+    },
+    "41028": {
+      "plugin_id": "41028",
+      "plugin_verified": false,
+      "title": "SNMP Agent Default Community Name (public)",
+      "category": "Default Credentials",
+      "pci_req": "2.2.2",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer", "LinuxServer"],
+      "plain_english": "SNMP is responding to the vendor-default community string ('public'). Vendor-supplied defaults fail PCI DSS v4.0.1 Req 2.2.2; disable SNMPv1/v2c or migrate to SNMPv3 with authPriv.",
+      "remediation": {
+        "gpo_path": "Computer Configuration > Administrative Templates > Network > SNMP > Specify communities (Remove 'public'/'private') or disable SNMP Service",
+        "intune_path": "Devices > Scripts and remediations (Disable SNMP service if unneeded)",
+        "powershell_fix": "Stop-Service SNMP -ErrorAction SilentlyContinue; Set-Service SNMP -StartupType Disabled -ErrorAction SilentlyContinue",
+        "bash_fix": "# Disable snmpd or configure SNMPv3 authPriv in /etc/snmp/snmpd.conf and remove rocommunity public\nsudo systemctl disable --now snmpd",
+        "azure_check": "Block UDP 161 in NSGs"
+      },
+      "verify_cmd": "Get-Service SNMP -ErrorAction SilentlyContinue | Select-Object Name,Status,StartType"
+    },
+    "108797": {
+      "plugin_id": "108797",
+      "plugin_verified": false,
+      "title": "Unsupported Windows Operating System",
+      "category": "Patching / Unsupported OS",
+      "pci_req": "6.3.3 / 2.2.1",
+      "pci_auto_fail": true,
+      "applicable_classes": ["Workstation", "Windows365", "VDI", "WinServer"],
+      "plain_english": "This host runs an End-of-Life (EOL) Microsoft Windows OS that no longer receives vendor security patches. Unsupported operating systems in scope are an automatic PCI DSS failure.",
+      "remediation": {
+        "gpo_path": "N/A (OS Lifecycle — decommission or migrate to Windows Server 2022/2025 or Windows 11 Enterprise)",
+        "intune_path": "Devices > Windows > Feature updates for Windows 10 and later (Upgrade to supported Windows 11 release) or retire device",
+        "powershell_fix": "# Document OS version for immediate decommission/upgrade ticket (no registry fix exists for EOL OS)\nGet-CimInstance Win32_OperatingSystem | Select-Object CSName,Caption,Version,BuildNumber",
+        "bash_fix": "N/A (Windows OS)",
+        "azure_check": "Migrate Azure IaaS VM to a supported Windows Server marketplace image (2022/2025)"
+      },
+      "verify_cmd": "Get-CimInstance Win32_OperatingSystem | Select-Object CSName,Caption,Version,BuildNumber"
+    },
+    "33850": {
+      "plugin_id": "33850",
+      "plugin_verified": false,
+      "title": "Unix / Linux Operating System Unsupported Version Detection",
+      "category": "Patching / Unsupported OS",
+      "pci_req": "6.3.3 / 2.2.1",
+      "pci_auto_fail": true,
+      "applicable_classes": ["LinuxServer"],
+      "plain_english": "This host runs an End-of-Life (EOL) Linux/Unix distribution no longer receiving vendor security updates. Unsupported operating systems in scope are an automatic PCI DSS failure.",
+      "remediation": {
+        "gpo_path": "N/A (Linux OS)",
+        "intune_path": "N/A (Linux OS)",
+        "powershell_fix": "N/A (Linux OS)",
+        "bash_fix": "# Plan immediate migration/rebuild to a vendor-supported LTS release (e.g., RHEL 9, Ubuntu 24.04 LTS, Debian 12)\ncat /etc/os-release",
+        "azure_check": "Rebuild Azure Linux VM from a supported LTS marketplace image"
+      },
+      "verify_cmd": "cat /etc/os-release"
+    }
+  }
+}
